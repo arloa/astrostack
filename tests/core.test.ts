@@ -97,6 +97,17 @@ describe('cielo profundo (sintético)', () => {
     }
   });
 
+  it('una nebulosa extensa y brillante con estrellas chicas sigue siendo cielo profundo', () => {
+    const img = renderDeep(cat, { w: W, h: H, S: truths[0], fwhm: 2, noise: 0.004, seed: 3 });
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const v = 0.06 * Math.exp(-((x - 350) ** 2 + (y - 220) ** 2) / (2 * 90 ** 2));
+        const i = y * W + x;
+        img.r[i] += v; img.g[i] += v; img.b[i] += v * 1.3;
+      }
+    expect(analyzeFrame(img, 0, 'neb').modeGuess).toBe('deep');
+  });
+
   it('apilar N cuadros reduce el ruido ≈ √N', async () => {
     const N = 9;
     const frames = Array.from({ length: N }, (_, i) => renderDeep(cat, { w: 320, h: 240, S: truths[0], fwhm: 3, noise: 0.03, seed: 100 + i }));

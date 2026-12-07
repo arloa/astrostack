@@ -1,6 +1,6 @@
 import type { FrameInfo, Mode, RGBImage } from './types';
 import { detectStars } from './stars';
-import { boxBlur, lum, median, robustStats } from './util';
+import { boxBlur, lum, median, percentile, robustStats } from './util';
 
 /** Centroide y área del objeto brillante principal (planeta, Luna o núcleo brillante). */
 export function brightObject(L: Float32Array, w: number, h: number) {
@@ -17,6 +17,17 @@ export function brightObject(L: Float32Array, w: number, h: number) {
     }
   if (sw === 0) return { cx: w / 2, cy: h / 2, area: 0 };
   return { cx: sx / sw, cy: sy / sw, area };
+}
+
+/** Píxeles por encima del 50 % del brillo máximo robusto (p99,99), sobre fondo restado. */
+export function diskArea(L: Float32Array, w: number, h: number): number {
+  const sm = boxBlur(L, w, h, 1);
+  const { median: bg } = robustStats(sm);
+  const top = percentile(sm, 99.99);
+  const thr = bg + 0.5 * (top - bg);
+  let n = 0;
+  for (let i = 0; i < sm.length; i++) if (sm[i] > thr) n++;
+  return n;
 }
 
 /** Recorta una ventana n×n centrada en (cx, cy) con bordes replicados. */
@@ -53,8 +64,10 @@ export function analyzeFrame(img: RGBImage, index: number, name: string): FrameI
   const { cx, cy, area } = brightObject(L, w, h);
   const winN = Math.min(512, 2 ** Math.floor(Math.log2(Math.min(w, h))));
   const sharp = sharpness(window(L, w, h, cx, cy, winN), winN);
-  // Un disco extenso y brillante (≥ 0,4 % del cuadro) o muy pocas estrellas → planetario.
-  const modeGuess: Mode = area > 0.004 * w * h || stars.length < 15 ? 'planetary' : 'deep';
+  // Planetario si hay un disco extenso CERCA DEL MÁXIMO de brillo (≥ 0,3 % del cuadro por encima del 50 %
+  // del percentil 99,99) o muy pocas estrellas. Una nebulosa brillante (M42) es mucho más tenue que los
+  // núcleos estelares y no cumple la condición, aunque ocupe mucha superficie.
+  const modeGuess: Mode = diskArea(L, w, h) > 0.003 * w * h || stars.length < 15 ? 'planetary' : 'deep';
   return {
     index,
     name,

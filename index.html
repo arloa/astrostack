@@ -16,14 +16,20 @@
       <section id="step-load" class="card">
         <h2><span class="n">1</span> Cargar imágenes</h2>
         <label id="drop" class="drop">
-          <input id="file" type="file" multiple accept="image/*,video/*" hidden />
-          <strong>Arrastrá fotos (JPG/PNG) o un video</strong>
+          <input id="file" type="file" multiple accept="image/*,video/*,.dng,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.kdc,.mos,.mrw,.x3f,.rwl,.raw" hidden />
+          <strong>Arrastrá fotos (JPG/PNG/RAW) o un video</strong>
           <span>o tocá para elegir archivos</span>
         </label>
         <div class="row">
           <label>Cuadros máx. por video <input id="max-frames" type="number" min="5" max="1000" value="150" /></label>
           <button id="clear" class="secondary" disabled>Vaciar</button>
         </div>
+        <fieldset class="raw-opts">
+          <legend>RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2…)</legend>
+          <label class="chk"><input id="raw-half" type="checkbox" /> Media resolución (superpíxel 2×2: ~4× más rápido, menos ruido)</label>
+          <label class="chk"><input id="raw-wb" type="checkbox" checked /> Balance de blancos de la cámara</label>
+          <p class="hint">Los RAW se apilan en datos lineales de 16 bits, sin la reducción de ruido, el enfoque ni la compresión JPG del celular. Activá el modo RAW/Pro de la cámara para obtenerlos.</p>
+        </fieldset>
         <div id="load-status" class="status"></div>
       </section>
 
@@ -75,7 +81,8 @@
           </div>
           <div class="post">
             <h3>Ajustes</h3>
-            <label>Estiramiento <output data-for="stretch"></output><input id="stretch" type="range" min="0" max="200" step="1" value="20" /></label>
+            <label>Estiramiento <output data-for="stretch"></output><input id="stretch" type="range" min="0" max="100" step="0.5" value="38" /></label>
+            <div class="row tight"><button id="auto-stretch" class="secondary small">Estiramiento automático</button></div>
             <label>Punto negro <output data-for="black"></output><input id="black" type="range" min="-0.05" max="0.3" step="0.005" value="0" /></label>
             <label>Punto blanco <output data-for="white"></output><input id="white" type="range" min="0.05" max="2" step="0.05" value="1" /></label>
             <label>Saturación <output data-for="saturation"></output><input id="saturation" type="range" min="0" max="3" step="0.05" value="1.3" /></label>
@@ -92,8 +99,9 @@
             <div class="row">
               <button id="dl16">PNG 16 bits</button>
               <button id="dl8" class="secondary">PNG 8 bits</button>
+              <button id="dllin" class="secondary">PNG 16 bits lineal</button>
             </div>
-            <p class="hint">16 bits conserva todo el rango del apilado para seguir editando (GIMP, Siril, Photoshop).</p>
+            <p class="hint">16 bits conserva todo el rango del apilado para seguir editando (GIMP, Photoshop). "Lineal" exporta el apilado sin ningún ajuste, ideal para procesarlo en Siril o PixInsight.</p>
           </div>
         </div>
       </section>

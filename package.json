@@ -21,7 +21,8 @@
   },
   "dependencies": {
     "comlink": "^4.4.2",
-    "fast-png": "^8.0.0"
+    "fast-png": "^8.0.0",
+    "libraw-wasm": "^1.6.0"
   },
   "private": true,
   "type": "module"

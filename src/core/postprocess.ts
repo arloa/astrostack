@@ -32,14 +32,35 @@ export const defaultParams = (): PostParams => ({
 export interface Levels {
   bg: [number, number, number];
   white: number;
+  /** Estiramiento asinh sugerido: lleva el nivel de ruido del fondo (3σ) a ~12 % de brillo. */
+  stretch: number;
 }
 
 export function autoLevels(img: RGBImage): Levels {
   const bg = [img.r, img.g, img.b].map((c) => robustStats(c).median) as [number, number, number];
   const L = lum(img);
+  const { sigma } = robustStats(L);
   const m = Math.min(...bg);
   const white = Math.max(percentile(L, 99.95) - m, 1e-4);
-  return { bg, white };
+  // Datos lineales (RAW) necesitan mucho más estiramiento que un JPG (que ya trae curva gamma).
+  const x0 = Math.max((3 * sigma) / white, 1e-6);
+  const target = 0.12;
+  let lo = 0.5, hi = 5000;
+  for (let i = 0; i < 50; i++) {
+    const s = Math.sqrt(lo * hi);
+    if (Math.asinh(s * x0) / Math.asinh(s) < target) lo = s; else hi = s;
+  }
+  return { bg, white, stretch: Math.min(5000, Math.max(1, Math.sqrt(lo * hi))) };
+}
+
+/** Exportación lineal (sin estiramiento ni ajustes de color), para seguir procesando en Siril/PixInsight. */
+export function linearParams(): PostParams {
+  return { neutralizeBg: false, black: 0, white: 1, stretch: 0, saturation: 1, sharpen: 0, sharpenRadius: 1, gains: [1, 1, 1] };
+}
+
+/** Niveles para la exportación lineal: solo normaliza a 0..1 sin restar fondo. */
+export function linearLevels(): Levels {
+  return { bg: [0, 0, 0], white: 1, stretch: 0 };
 }
 
 /** Aplica niveles, estiramiento, saturación y enfoque. Salida en 0..1. */

@@ -2,16 +2,22 @@ import * as Comlink from 'comlink';
 import { decideMode, qualityScore } from './core/analyze';
 import type { FrameAlignment, RunOptions } from './core/pipeline';
 import { defaultParams, type PostParams } from './core/postprocess';
-import type { FrameSummary, Mode } from './core/types';
+import type { Mode } from './core/types';
+import { RAW_EXT } from './io/raw-ext';
 import { extractFrames } from './io/video';
-import type { PipelineAPI } from './workers/pipeline.worker';
+import type { FrameCard, PipelineAPI } from './workers/pipeline.worker';
 
 const worker = Comlink.wrap<PipelineAPI>(
   new Worker(new URL('./workers/pipeline.worker.ts', import.meta.url), { type: 'module' }),
 );
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const frames: (FrameSummary & { url: string })[] = [];
+type Frame = Omit<FrameCard, 'thumb'> & { url: string };
+const frames: Frame[] = [];
+const toFrame = (c: FrameCard): Frame => {
+  const { thumb, ...rest } = c;
+  return { ...rest, url: URL.createObjectURL(thumb) };
+};
 const excluded = new Set<number>();
 let alignments: FrameAlignment[] | null = null;
 let refIndex = -1;
@@ -57,7 +63,7 @@ async function addFiles(files: File[]) {
         const max = Number($<HTMLInputElement>('max-frames').value) || 150;
         const fr = await extractFrames(f, max, (d, t) => setStatus('load-status', `Extrayendo cuadros de ${f.name}: ${d}/${t}`));
         items.push(...fr);
-      } else if (f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name)) {
+      } else if (RAW_EXT.test(f.name) || f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name)) {
         items.push({ name: f.name, blob: f });
       }
     }
@@ -69,7 +75,7 @@ async function addFiles(files: File[]) {
       items,
       Comlink.proxy((d: number, t: number) => setStatus('load-status', `Analizando ${d}/${t}…`)),
     );
-    res.forEach((s, k) => frames.push({ ...s, url: URL.createObjectURL(items[k].blob) }));
+    res.forEach((c) => frames.push(toFrame(c)));
     alignments = null;
     setStatus('load-status', `${frames.length} cuadro(s) cargado(s).`);
     $('step-frames').hidden = false;
@@ -82,6 +88,35 @@ async function addFiles(files: File[]) {
     fileInput.value = '';
   }
 }
+
+// Opciones RAW: al cambiarlas se vuelven a decodificar y analizar los RAW cargados.
+async function applyRawOptions() {
+  if (busy) return;
+  busy = true;
+  try {
+    const res = await worker.setRawOptions(
+      { halfSize: $<HTMLInputElement>('raw-half').checked, cameraWb: $<HTMLInputElement>('raw-wb').checked },
+      Comlink.proxy((d: number, t: number) => setStatus('load-status', `Reprocesando RAW ${d}/${t}…`)),
+    );
+    if (res) {
+      for (const c of res) {
+        const k = frames.findIndex((f) => f.index === c.index);
+        URL.revokeObjectURL(frames[k].url);
+        frames[k] = toFrame(c);
+      }
+      alignments = null;
+      $('step-result').hidden = true;
+      setStatus('load-status', `${res.length} RAW reprocesado(s).`);
+      renderGrid();
+    }
+  } catch (e) {
+    setStatus('load-status', (e as Error).message, true);
+  } finally {
+    busy = false;
+  }
+}
+$('raw-half').addEventListener('change', applyRawOptions);
+$('raw-wb').addEventListener('change', applyRawOptions);
 
 // ---------- Paso 2: cuadros y opciones ----------
 const modeLabel: Record<Mode, string> = { deep: 'cielo profundo', planetary: 'Luna / planeta' };
@@ -106,6 +141,17 @@ function renderGrid() {
     (mode === 'deep'
       ? 'Calidad = estrellas ÷ (FWHM × elongación): penaliza fotos movidas o desenfocadas.'
       : 'Calidad = nitidez (Laplaciano) alrededor del objeto.');
+  const active = frames.filter((f) => !excluded.has(f.index));
+  const nRaw = active.filter((f) => f.raw).length;
+  const sizes = new Set(active.map((f) => `${f.w}×${f.h}`));
+  const warn: string[] = [];
+  if (nRaw > 0 && nRaw < active.length)
+    warn.push('Mezclaste RAW con JPG/PNG: tienen distinto brillo (lineal vs. con curva) y no conviene apilarlos juntos. Desmarcá uno de los dos grupos.');
+  if (sizes.size > 1) warn.push(`Hay cuadros de distintos tamaños (${[...sizes].join(', ')}): la alineación tolera solo pequeños cambios de escala.`);
+  const wb = document.createElement('div');
+  wb.className = 'warn-box';
+  wb.textContent = warn.join(' ');
+  if (warn.length) grid.appendChild(wb);
   frames.forEach((f, i) => {
     const al = alignments?.find((a) => a.index === f.index);
     const card = document.createElement('div');
@@ -126,10 +172,13 @@ function renderGrid() {
       <div class="meta">
         <label class="chk"><input type="checkbox" ${excluded.has(f.index) ? '' : 'checked'} /> <b></b></label>
         <div class="bar"><span style="width:${(100 * q[i]) / qmax}%"></span></div>
+        <small class="info"></small>
         <small>${stats}</small>
         ${al ? `<small class="${al.used ? 'ok' : 'warn'}"></small>` : ''}
       </div>`;
     card.querySelector('b')!.textContent = f.name + (f.index === refIndex && al ? ' (referencia)' : '');
+    if (f.raw) card.querySelector('b')!.insertAdjacentHTML('afterend', '<span class="badge">RAW</span>');
+    card.querySelector('.info')!.textContent = f.info;
     if (al) card.querySelector('small:last-child')!.textContent = alText;
     card.querySelector('input')!.addEventListener('change', (e) => {
       if ((e.target as HTMLInputElement).checked) excluded.delete(f.index);
@@ -177,6 +226,7 @@ $('run').addEventListener('click', async () => {
     );
     alignments = res.frames;
     refIndex = res.refIndex;
+    (window as unknown as { __astrostack: unknown }).__astrostack = res; // para tests e2e / depuración
     renderGrid();
     const used = res.frames.filter((f) => f.used).length;
     setStatus('run-status', `Listo en ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
@@ -189,6 +239,8 @@ $('run').addEventListener('click', async () => {
         ? ` · aberración cromática corregida (R ${Math.hypot(ch.r.dx, ch.r.dy).toFixed(1)} px, B ${Math.hypot(ch.b.dx, ch.b.dy).toFixed(1)} px)`
         : '');
     $('step-result').hidden = false;
+    autoStretch = res.autoStretch;
+    setStretch(autoStretch);
     await updatePreview();
     $('step-result').scrollIntoView({ behavior: 'smooth' });
   } catch (e) {
@@ -203,13 +255,21 @@ $('run').addEventListener('click', async () => {
 // ---------- Paso 3: post-proceso y descarga ----------
 const sliders = ['stretch', 'black', 'white', 'saturation', 'sharpen', 'sharpenRadius', 'gr', 'gg', 'gb'] as const;
 
+// El estiramiento va de 0 a ~3000 (los RAW lineales necesitan mucho más que un JPG): escala logarítmica.
+const sliderToStretch = (v: number) => (v <= 0 ? 0 : 10 ** ((v / 100) * 3.5) - 1);
+const stretchToSlider = (s: number) => (s <= 0 ? 0 : (100 * Math.log10(s + 1)) / 3.5);
+let autoStretch = 20;
+function setStretch(s: number) {
+  $<HTMLInputElement>('stretch').value = String(stretchToSlider(s));
+}
+
 function params(): PostParams {
   const v = (id: string) => Number($<HTMLInputElement>(id).value);
   return {
     neutralizeBg: $<HTMLInputElement>('neutral').checked,
     black: v('black'),
     white: v('white'),
-    stretch: v('stretch'),
+    stretch: sliderToStretch(v('stretch')),
     saturation: v('saturation'),
     sharpen: v('sharpen'),
     sharpenRadius: v('sharpenRadius'),
@@ -220,9 +280,10 @@ function params(): PostParams {
 function syncOutputs() {
   for (const id of sliders) {
     const o = document.querySelector<HTMLOutputElement>(`output[data-for="${id}"]`);
-    if (o) o.textContent = $<HTMLInputElement>(id).value;
+    if (o) o.textContent = id === 'stretch' ? sliderToStretch(Number($<HTMLInputElement>(id).value)).toFixed(0) : $<HTMLInputElement>(id).value;
   }
 }
+$('auto-stretch').addEventListener('click', () => { setStretch(autoStretch); updatePreview(); });
 
 function draw(id: string, im: { w: number; h: number; data: Uint8ClampedArray }) {
   const cv = $<HTMLCanvasElement>(id);
@@ -252,7 +313,7 @@ for (const id of [...sliders, 'neutral']) $(id).addEventListener('input', update
 $('reset-post').addEventListener('click', () => {
   const d = defaultParams();
   const set = (id: string, v: number) => ($<HTMLInputElement>(id).value = String(v));
-  set('stretch', d.stretch); set('black', d.black); set('white', d.white); set('saturation', d.saturation);
+  setStretch(autoStretch); set('black', d.black); set('white', d.white); set('saturation', d.saturation);
   set('sharpen', d.sharpen); set('sharpenRadius', d.sharpenRadius);
   set('gr', d.gains[0]); set('gg', d.gains[1]); set('gb', d.gains[2]);
   $<HTMLInputElement>('neutral').checked = d.neutralizeBg;
@@ -264,17 +325,17 @@ const applySplit = () => ($('ref-wrap').style.clipPath = `inset(0 ${100 - Number
 split.addEventListener('input', applySplit);
 applySplit();
 
-async function download(depth: 8 | 16) {
-  const btn = $<HTMLButtonElement>(depth === 16 ? 'dl16' : 'dl8');
+async function download(depth: 8 | 16, linear = false) {
+  const btn = $<HTMLButtonElement>(linear ? 'dllin' : depth === 16 ? 'dl16' : 'dl8');
   btn.disabled = true;
   const old = btn.textContent;
   btn.textContent = 'Generando…';
   try {
-    const png = await worker.exportPNG(params(), depth);
+    const png = await worker.exportPNG(params(), depth, linear);
     const url = URL.createObjectURL(new Blob([png as BlobPart], { type: 'image/png' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `apilado-${depth}bits.png`;
+    a.download = linear ? 'apilado-lineal-16bits.png' : `apilado-${depth}bits.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   } finally {
@@ -284,4 +345,5 @@ async function download(depth: 8 | 16) {
 }
 $('dl16').addEventListener('click', () => download(16));
 $('dl8').addEventListener('click', () => download(8));
+$('dllin').addEventListener('click', () => download(16, true));
 syncOutputs();
