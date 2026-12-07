@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AstroStack — apilado de astrofotos</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>AstroStack</h1>
+      <p>Apilá fotos o video de un mismo objeto celeste para reducir el ruido y revelar detalle. Todo se procesa en tu navegador: las imágenes no salen de tu dispositivo.</p>
+    </header>
+
+    <main>
+      <section id="step-load" class="card">
+        <h2><span class="n">1</span> Cargar imágenes</h2>
+        <label id="drop" class="drop">
+          <input id="file" type="file" multiple accept="image/*,video/*" hidden />
+          <strong>Arrastrá fotos (JPG/PNG) o un video</strong>
+          <span>o tocá para elegir archivos</span>
+        </label>
+        <div class="row">
+          <label>Cuadros máx. por video <input id="max-frames" type="number" min="5" max="1000" value="150" /></label>
+          <button id="clear" class="secondary" disabled>Vaciar</button>
+        </div>
+        <div id="load-status" class="status"></div>
+      </section>
+
+      <section id="step-frames" class="card" hidden>
+        <h2><span class="n">2</span> Cuadros y opciones</h2>
+        <div class="options">
+          <label>Modo
+            <select id="mode">
+              <option value="auto">Automático</option>
+              <option value="deep">Cielo profundo (estrellas)</option>
+              <option value="planetary">Luna / planeta</option>
+            </select>
+          </label>
+          <label>Usar el mejor <output id="pct-out">100</output>%
+            <input id="pct" type="range" min="5" max="100" step="5" value="100" />
+          </label>
+          <label>Método
+            <select id="method">
+              <option value="auto">Automático</option>
+              <option value="sigma">Sigma-clipping</option>
+              <option value="mean">Media</option>
+              <option value="median">Mediana</option>
+            </select>
+          </label>
+          <label>κ (sigma) <input id="kappa" type="number" min="1" max="5" step="0.1" value="2" /></label>
+          <label class="chk"><input id="weight" type="checkbox" checked /> Ponderar por calidad</label>
+          <label class="chk"><input id="distortion" type="checkbox" checked /> Corregir distorsión</label>
+          <label class="chk"><input id="chroma" type="checkbox" checked /> Corregir aberración cromática</label>
+          <label class="chk"><input id="crop" type="checkbox" checked /> Recortar bordes</label>
+        </div>
+        <p id="mode-info" class="hint"></p>
+        <div id="grid" class="grid"></div>
+        <div class="row">
+          <button id="run">Alinear y apilar</button>
+          <progress id="progress" max="1" value="0" hidden></progress>
+          <span id="run-status" class="status"></span>
+        </div>
+      </section>
+
+      <section id="step-result" class="card" hidden>
+        <h2><span class="n">3</span> Resultado</h2>
+        <div id="summary" class="hint"></div>
+        <div class="result">
+          <div id="compare" class="compare">
+            <canvas id="cv-stack"></canvas>
+            <div id="ref-wrap" class="ref-wrap"><canvas id="cv-ref"></canvas></div>
+            <input id="split" type="range" min="0" max="100" value="50" aria-label="Comparar" />
+            <span class="tag left">Mejor foto</span><span class="tag right">Apilado</span>
+          </div>
+          <div class="post">
+            <h3>Ajustes</h3>
+            <label>Estiramiento <output data-for="stretch"></output><input id="stretch" type="range" min="0" max="200" step="1" value="20" /></label>
+            <label>Punto negro <output data-for="black"></output><input id="black" type="range" min="-0.05" max="0.3" step="0.005" value="0" /></label>
+            <label>Punto blanco <output data-for="white"></output><input id="white" type="range" min="0.05" max="2" step="0.05" value="1" /></label>
+            <label>Saturación <output data-for="saturation"></output><input id="saturation" type="range" min="0" max="3" step="0.05" value="1.3" /></label>
+            <label>Enfoque <output data-for="sharpen"></output><input id="sharpen" type="range" min="0" max="3" step="0.05" value="0" /></label>
+            <label>Radio enfoque <output data-for="sharpenRadius"></output><input id="sharpenRadius" type="range" min="0.5" max="6" step="0.25" value="1.5" /></label>
+            <label>Rojo <output data-for="gr"></output><input id="gr" type="range" min="0.5" max="1.5" step="0.01" value="1" /></label>
+            <label>Verde <output data-for="gg"></output><input id="gg" type="range" min="0.5" max="1.5" step="0.01" value="1" /></label>
+            <label>Azul <output data-for="gb"></output><input id="gb" type="range" min="0.5" max="1.5" step="0.01" value="1" /></label>
+            <label class="chk"><input id="neutral" type="checkbox" checked /> Neutralizar fondo</label>
+            <div class="row">
+              <button id="reset-post" class="secondary">Restablecer</button>
+            </div>
+            <h3>Descargar</h3>
+            <div class="row">
+              <button id="dl16">PNG 16 bits</button>
+              <button id="dl8" class="secondary">PNG 8 bits</button>
+            </div>
+            <p class="hint">16 bits conserva todo el rango del apilado para seguir editando (GIMP, Siril, Photoshop).</p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
